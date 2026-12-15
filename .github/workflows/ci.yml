@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  templates:
+    name: Templates still work on a fresh project
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          elixir-version: "1.18"
+
+      - name: Script is syntactically valid
+        run: bash -n scripts/apply.sh
+
+      - name: Apply to a fresh Mix project and run every gate
+        run: scripts/selftest.sh

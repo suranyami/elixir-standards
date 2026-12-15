@@ -1,0 +1,28 @@
+# Paste into mix.exs. Two pieces: the dev/test-only tooling deps, and the
+# `usage_rules/0` function wired into `project/0` as `usage_rules: usage_rules()`.
+#
+# Nothing here belongs in a library's runtime dependency list.
+
+# --- in deps/0 -------------------------------------------------------------
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:styler, "~> 1.12", only: [:dev, :test], runtime: false},
+      {:usage_rules, "~> 1.3", only: :dev},
+      # usage_rules' installer dependency; needed for `mix usage_rules.sync`
+      {:igniter, "~> 0.6", only: :dev},
+
+# --- in project/0 ----------------------------------------------------------
+      usage_rules: usage_rules()
+
+# --- at the bottom of the module -------------------------------------------
+  # AGENTS.md is generated: this config is the source of truth and
+  # `mix usage_rules.sync --yes` rewrites the managed section. Hand-written
+  # content above the managed markers is preserved.
+  #
+  # Do NOT list :usage_rules alongside :elixir/:otp — the package's own rules
+  # already contain both sections, so the output grows a duplicate of each.
+  defp usage_rules do
+    [
+      file: "AGENTS.md",
+      usage_rules: [:elixir, :otp]
+    ]
+  end
