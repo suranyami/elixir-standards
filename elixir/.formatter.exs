@@ -1,14 +1,14 @@
-# Used by "mix format".
+# Used by "mix format" — standalone project.
 #
-# Styler rewrites rather than complains, so `mix format` must be run before
-# `mix format --check-formatted` ever has a chance of passing on a fresh repo.
+# Styler REWRITES code rather than complaining, so `mix format` has to be run
+# before `mix format --check-formatted` can ever pass on a fresh repo. Add
+# `Phoenix.LiveView.HTMLFormatter` if this project has HEEx templates.
 #
-# GENERATED TREES: `.formatter.exs` has no `exclude:` option — you narrow
-# `inputs:` instead. List the hand-written directories explicitly rather than
-# using `{lib,test}/**/*.{ex,exs}` if a generator writes into lib/:
+# GENERATED TREES: `.formatter.exs` has no `exclude:`; narrow `inputs:` instead.
+# If a generator writes into lib/, list the hand-written paths explicitly:
 #
 #   inputs: ["{mix,.formatter}.exs", "{config,test}/**/*.{ex,exs}", "lib/*.ex"]
 [
-  inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}"],
-  plugins: [Styler]
+  plugins: [Styler],
+  inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}"]
 ]

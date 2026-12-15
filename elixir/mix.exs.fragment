@@ -1,19 +1,87 @@
-# Paste into mix.exs. Two pieces: the dev/test-only tooling deps, and the
-# `usage_rules/0` function wired into `project/0` as `usage_rules: usage_rules()`.
+# Paste into mix.exs. Four pieces:
 #
-# Nothing here belongs in a library's runtime dependency list.
+#   deps/0      — dev/test-only tooling (never in a library's runtime path)
+#   project/0   — aliases, cli, mix_test_watch, dialyzer
+#   aliases/0   — precommit.fast (pre-commit hook) and precommit (pre-push hook)
+#   usage_rules/0 — generates the managed section of AGENTS.md
 
-# --- in deps/0 -------------------------------------------------------------
+# --- deps/0 ----------------------------------------------------------------
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:styler, "~> 1.12", only: [:dev, :test], runtime: false},
       {:usage_rules, "~> 1.3", only: :dev},
-      # usage_rules' installer dependency; needed for `mix usage_rules.sync`
+      # usage_rules' installer dependency, needed by `mix usage_rules.sync`
       {:igniter, "~> 0.6", only: :dev},
+      # Optional, but the pre-push gate wants them:
+      {:excoveralls, "~> 0.18", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.13", only: [:dev, :test], runtime: false},
+      {:mix_test_watch, "~> 1.2", only: [:dev, :test], runtime: false},
 
-# --- in project/0 ----------------------------------------------------------
-      usage_rules: usage_rules()
+# --- project/0 -------------------------------------------------------------
+      aliases: aliases(),
+      usage_rules: usage_rules(),
+      # Dialyzer's PLT is keyed by OTP/Elixir version under _build/, so it needs
+      # no manual invalidation. In an umbrella this config MUST live at the root:
+      # dialyxir refuses to build a PLT from a child app ("In an Umbrella child,
+      # not checking PLT"), and the run then dies with "Could not read PLT file".
+      dialyzer: [plt_add_apps: [:mix, :ex_unit]],
+      mix_test_watch: [tasks: ["test --stale", "credo -a --strict"]],
 
-# --- at the bottom of the module -------------------------------------------
+# --- cli/0 (sibling of project/0) -----------------------------------------
+  def cli do
+    [
+      preferred_envs: [
+        test: :test,
+        precommit: :test,
+        coveralls: :test
+      ]
+    ]
+  end
+
+# --- aliases/0 -------------------------------------------------------------
+  # Two gates, wired to two git hooks (see .githooks/ and scripts/setup-githooks.sh).
+  #
+  # In an umbrella both are `cmd mix ...` so each app runs its own version; a
+  # plain alias at the root would only check the root, which has no code.
+  defp aliases do
+    [
+      # Fast gate — pre-commit. compile-as-errors, format check, strict credo.
+      # No database, no test suite: commits stay cheap so nobody reaches for
+      # --no-verify.
+      "precommit.fast": [&precommit_fast/1],
+
+      # Full gate — pre-push, and what you run before opening a PR.
+      "precommit": [&precommit/1]
+    ]
+  end
+
+  # Replace these two with a plain alias list when the project is not an
+  # umbrella, e.g.:
+  #
+  #   "precommit.fast": [
+  #     "compile --warnings-as-errors",
+  #     "format --check-formatted",
+  #     "credo -a --strict"
+  #   ],
+  #   precommit: ["precommit.fast", "sobelow --skip", "coveralls"]
+  #
+  # NOTE: `dialyzer` is deliberately absent. A gate that fails on code nobody in
+  # this change wrote is not a gate, it is a reason to disable the gate. Clear
+  # the pre-existing warnings first, then add it here.
+  defp precommit_fast(_args) do
+    in_each_app(["compile --warnings-as-errors", "format --check-formatted", "credo -a --strict"])
+  end
+
+  defp precommit(_args) do
+    in_each_app(["precommit.fast"]) ++
+      in_each_app(["sobelow --skip"]) ++
+      Mix.Task.run("coveralls")
+  end
+
+  defp in_each_app(tasks) do
+    Enum.map(tasks, &Mix.Task.run("cmd", ["mix", &1]))
+  end
+
+# --- bottom of the module --------------------------------------------------
   # AGENTS.md is generated: this config is the source of truth and
   # `mix usage_rules.sync --yes` rewrites the managed section. Hand-written
   # content above the managed markers is preserved.
@@ -21,8 +89,5 @@
   # Do NOT list :usage_rules alongside :elixir/:otp — the package's own rules
   # already contain both sections, so the output grows a duplicate of each.
   defp usage_rules do
-    [
-      file: "AGENTS.md",
-      usage_rules: [:elixir, :otp]
-    ]
+    [file: "AGENTS.md", usage_rules: [:elixir, :otp]]
   end

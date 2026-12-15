@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#
+# Full gate. This is what CI would tell you, only sooner.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+run_mix() {
+  if command -v mise >/dev/null 2>&1; then
+    mise exec -- mix "$@"
+  else
+    mix "$@"
+  fi
+}
+
+run_mix precommit

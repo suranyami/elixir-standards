@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#
+# Fast gate. Seconds, not minutes.
+#
+# The full gate (tests under coverage, security scan, isolated partitions) runs
+# in pre-push. Putting the heavy gate here would make every commit take minutes
+# and push everyone toward `--no-verify`, which is worse than a fast gate that
+# always runs.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+run_mix() {
+  if command -v mise >/dev/null 2>&1; then
+    mise exec -- mix "$@"
+  else
+    mix "$@"
+  fi
+}
+
+run_mix precommit.fast

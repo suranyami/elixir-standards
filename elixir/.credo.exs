@@ -1,9 +1,15 @@
-# Credo configuration — David's Elixir standard.
+# Credo configuration — the Elixir standard.
 #
-# Derived from `mix credo.gen.config`, with two deliberate changes:
-#   * strict: true, so the checks that are normally advisory gate CI;
-#   * generated trees excluded (see files.excluded) so a generator's output
-#     never becomes your lint debt.
+# Derived from `mix credo.gen.config` with deliberate changes, each commented
+# where it happens:
+#
+#   * `strict: false` in the FILE, but the GATE runs `credo -a --strict` (see
+#     `mix precommit.fast`). Deliberate: an interactive `mix credo` shows real
+#     problems only, while CI and the hooks are strict. If you prefer the file
+#     to be strict, change `strict:` — but then keep the CLI flag too, so local
+#     and CI cannot diverge.
+#   * `ModuleLength` custom check: a long file is a god module.
+#   * generated trees excluded (see files.excluded).
 #
 # Upstream docs: https://hexdocs.pm/credo/config_file.html
 #
@@ -34,17 +40,12 @@
           "apps/*/test/",
           "apps/*/web/"
         ],
-        # EXCLUDE GENERATED TREES HERE. Anything produced by a generator or
-        # vendored from upstream belongs in this list: linting it reports the
-        # generator's style instead of yours, and every regeneration shows up as
-        # a fresh pile of "issues" that drowns the real ones.
+        # EXCLUDE GENERATED TREES HERE, and only generated ones. Linting a
+        # generator's output reports its style as your debt, and every
+        # regeneration lands as a fresh pile of "issues".
         #
         #   ~r"/lib/my_app/generated/"
-        excluded: [
-          ~r"/_build/",
-          ~r"/deps/",
-          ~r"/node_modules/"
-        ]
+        excluded: [~r"/_build/", ~r"/deps/", ~r"/node_modules/"]
       },
       #
       # Load and configure plugins here:
@@ -54,12 +55,29 @@
       # If you create your own checks, you must specify the source files for
       # them here, so they can be loaded by Credo before running the analysis.
       #
-      requires: [],
+      # Resolve each custom-check path whether Credo runs from the umbrella root
+      # (manual `mix credo`) or from an umbrella child (`precommit` runs
+      # `mix cmd mix precommit`, which cd's into each `apps/*`).
+      # Resolve custom-check paths whether Credo runs from the project root or
+      # from a directory below it (umbrella: `precommit` runs `mix cmd mix
+      # precommit`, which cd's into each `apps/*`). Without this, `mix credo`
+      # works and the hook silently does not.
+      requires:
+        (
+          for_result =
+            for name <- ["module_length"] do
+              ["./.credo/checks/#{name}.ex", "../../.credo/checks/#{name}.ex"]
+              |> Enum.map(&Path.expand/1)
+              |> Enum.find(&File.exists?/1)
+            end
+
+          Enum.filter(for_result, & &1)
+        ),
       #
       # If you want to enforce a style guide and need a more traditional linting
       # experience, you can change `strict` to `true` below:
       #
-      strict: true,
+      strict: false,
       #
       # To modify the timeout for parsing files, change this value:
       #
@@ -95,14 +113,16 @@
           # You can customize the priority of any check
           # Priority values are: `low, normal, high, higher`
           #
-          {Credo.Check.Design.AliasUsage,
-           [priority: :low, if_nested_deeper_than: 2, if_called_more_often_than: 0]},
+          {Credo.Check.Design.AliasUsage, [priority: :low, if_nested_deeper_than: 2, if_called_more_often_than: 0]},
+          # Advisory (exit_status: 0) BY DESIGN on arrival. Turning this on over an
+          # existing codebase surfaces dozens of pre-existing findings, and a gate
+          # that is red the moment it is switched on gets disabled instead of
+          # satisfied. Run it advisory, file the clean-up, then flip exit_status.
+          # On a greenfield project, delete `exit_status: 0` and let it block.
+          {Credo.Check.Design.DuplicatedCode, [mass_threshold: 40, nodes_threshold: 2, exit_status: 0]},
           {Credo.Check.Design.TagFIXME, []},
-          # You can also customize the exit_status of each check.
-          # If you don't want TODO comments to cause `mix credo` to fail, just
-          # set this value to 0 (zero).
-          #
-          {Credo.Check.Design.TagTODO, [exit_status: 2]},
+          # TODO comments are tracked in tickets / phase plans; don't surface them in credo.
+          {Credo.Check.Design.TagTODO, false},
 
           #
           ## Readability Checks
@@ -174,7 +194,15 @@
           {Credo.Check.Warning.UnusedRegexOperation, []},
           {Credo.Check.Warning.UnusedStringOperation, []},
           {Credo.Check.Warning.UnusedTupleOperation, []},
-          {Credo.Check.Warning.WrongTestFilename, []}
+          {Credo.Check.Warning.WrongTestFilename, []},
+
+          #
+          # Custom checks (in .credo/checks/, wired up in `requires:` above)
+          #
+          # A long file is a proxy for a god module doing too much; the fix is
+          # usually to extract a cohesive piece, not to raise the limit. Raise it
+          # only with a ticket to split, and say so here.
+          {ElixirStandards.Credo.Checks.ModuleLength, [max_lines: 800]}
         ],
         disabled: [
           #
@@ -187,7 +215,6 @@
           #
           {Credo.Check.Consistency.MultiAliasImportRequireUse, []},
           {Credo.Check.Consistency.UnusedVariableNames, []},
-          {Credo.Check.Design.DuplicatedCode, []},
           {Credo.Check.Design.SkipTestWithoutComment, []},
           {Credo.Check.Readability.AliasAs, []},
           {Credo.Check.Readability.BlockPipe, []},
@@ -220,6 +247,13 @@
           {Credo.Check.Warning.MapGetUnsafePass, []},
           {Credo.Check.Warning.MixEnv, []},
           {Credo.Check.Warning.UnsafeToAtom, []}
+
+          #
+          # Project-specific custom checks
+          #
+          # Put a check here disabled, with the reason and a ticket, when it fails
+          # on code that already exists. Enabling it on day one of a codebase you
+          # inherited means the gate is red before anyone breaks anything.
           # {Credo.Check.Warning.UnusedOperation, [{MyMagicModule, [:fun1, :fun2]}]}
 
           # {Credo.Check.Refactor.MapInto, []},

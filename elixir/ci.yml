@@ -45,8 +45,11 @@ jobs:
       - name: Compile (warnings as errors)
         run: mix compile --warnings-as-errors
 
-      - name: Credo (strict)
-        run: mix credo --strict
+      # `-a --strict` matches what the pre-commit hook runs. The config FILE
+      # keeps `strict: false` so an interactive `mix credo` is quiet; the gate is
+      # where strictness lives, and it must be identical here and in the hook.
+      - name: Credo (all checks, strict)
+        run: mix credo -a --strict
 
       - name: Test
         run: mix test

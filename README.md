@@ -9,6 +9,20 @@ a profile directory that is not version-controlled, and the next project silentl
 gets a *stock* config instead of the good one. Git is the only transport that
 works, so the standard lives in a repo.
 
+## Provenance
+
+Extracted from the `core` project (a real, gated Elixir umbrella), **general
+rules only**. Anything that named a framework, a database, a product or a vendor
+was left behind: the CQRS/event-sourcing layout, Ash and Commanded conventions,
+projection rules, GraphQL, the domain glossary, deployment, and time tracking all
+stay in that repo's own `AGENTS.md`.
+
+What came across: the two-gate hook structure, the Credo config and its custom
+check, the formatter setup for both project shapes, the toolchain rules, and the
+coding rules in `AGENTS.general.md` — pattern matching over control flow, `Logger`
+over `IO.puts`, no process dictionary, timestamp precision, testing discipline,
+markdown conventions.
+
 ## What "configured" means
 
 A project has this standard when **all** of these are true. Anything less is a
@@ -17,12 +31,13 @@ partial setup and should not be described as done:
 | Gate | Check | Failure mode without it |
 |---|---|---|
 | Formatting rewrites | `.formatter.exs` has `plugins: [Styler]` | Style is argued about in review instead of applied |
-| Formatting is checked | CI runs `mix format --check-formatted` | Unformatted code merges |
-| Linting gates | `.credo.exs` has `strict: true` | Advisory warnings nobody reads |
-| Linting runs | CI runs `mix credo --strict` | The config is decoration |
-| Compiler is strict | CI runs `mix compile --warnings-as-errors` | Warnings accumulate until someone turns the flag off |
-| Generated code is excluded | generated trees in `files.excluded`, and out of `.formatter.exs` `inputs:` | Lint debt is the generator's, not yours; every bump is a churn diff |
-| Generated code is current | CI regenerates and `git diff --exit-code` | A stale artifact compiles fine and ships |
+| Formatting is checked | the gate runs `mix format --check-formatted` | Unformatted code merges |
+| Linting runs, strictly | the gate runs `mix credo -a --strict` | The config is decoration |
+| God modules are caught | `ModuleLength` in `.credo/checks/` and listed in `enabled:` | 2,000-line modules become normal |
+| Compiler is strict | the gate runs `mix compile --warnings-as-errors` | Warnings accumulate until someone turns the flag off |
+| Hooks are tracked | `.githooks/` + `core.hooksPath = .githooks` | The gate exists on one machine, in `.git/hooks/`, uncommitted |
+| Generated code is excluded | generated trees in `files.excluded`, out of `.formatter.exs` `inputs:` | Lint debt is the generator's, and every bump is a churn diff |
+| Generated code is current | regenerate, then `git diff --exit-code` | A stale artifact compiles fine and ships |
 | Agent instructions are generated | `usage_rules` config in `mix.exs`, `AGENTS.md` synced | Hand-maintained instructions drift from `mix.lock` |
 
 ## Applying it
@@ -31,39 +46,54 @@ partial setup and should not be described as done:
 $ git clone git@github.com:suranyami/elixir-standards.git ~/src/elixir-standards
 $ ~/src/elixir-standards/scripts/apply.sh --dry-run /path/to/project   # look first
 $ ~/src/elixir-standards/scripts/apply.sh /path/to/project
+$ /path/to/project/scripts/setup-githooks.sh
 ```
 
-`apply.sh` copies what can be copied safely and prints the `mix.exs` edits rather
-than editing your manifest by guesswork. It never overwrites `AGENTS.md`: a
-project's own rules outrank the template.
+`apply.sh` detects umbrella vs standalone and copies the right formatter, copies
+what can be copied safely, and prints the `mix.exs` edits rather than editing your
+manifest by guesswork. It **never** overwrites `AGENTS.md` — a project's own rules
+outrank the template, and overwriting destroys exactly the content worth having.
 
 ## What is in `elixir/`
 
 | File | Purpose |
 |---|---|
-| `.credo.exs` | Stock Credo config plus `strict: true` and generated-tree exclusions. **Add your generators to `files.excluded`.** |
-| `.formatter.exs` | Styler as a formatter plugin |
-| `mix.exs.fragment` | The dev-only deps and the `usage_rules/0` block |
-| `ci.yml` | The gate, in the order that catches the most |
-| `AGENTS.header.md` | Template for the hand-written section of a project's `AGENTS.md` |
+| `.credo.exs` | Credo's generated default plus documented changes: `ModuleLength` enabled, `TagTODO` off, `DuplicatedCode` advisory on arrival, a slot for generated-tree exclusions |
+| `.credo/checks/module_length.ex` | The god-module check (`STANDARDS001`, 800 lines default) |
+| `.formatter.exs` | Styler, standalone shape |
+| `.formatter.umbrella.exs` | Styler plus `subdirectories:`, for `apps_path` projects |
+| `mix.exs.fragment` | Dev-only deps, `precommit.fast` / `precommit` aliases, `cli/0`, `mix_test_watch`, dialyzer config |
+| `.githooks/pre-commit` | Fast gate: compile-as-errors, format check, strict credo |
+| `.githooks/pre-push` | Full gate: `mix precommit` |
+| `ci.yml` | The same gate, in the order that catches the most |
+| `AGENTS.general.md` | The general coding rules, with a slot at the top for a project's own |
 
-## Three things that are easy to get wrong
+## Four things that are easy to get wrong
 
-1. **`mix usage_rules.sync` prompts and dies without a TTY.** Always pass `--yes`;
-   without it you get `No input detected when asking for confirmation`.
-2. **Do not list `:usage_rules` alongside `:elixir, :otp`.** The package's own
+1. **Strictness lives in the gate, not the file.** `.credo.exs` ships
+   `strict: false` so an interactive `mix credo` shows real problems; the hooks and
+   CI run `credo -a --strict`. Keep both in sync, or local and CI disagree about
+   what "passing" means.
+2. **A custom check that fails to load passes silently.** `requires:` resolves
+   paths by hand because an umbrella's `precommit` runs `mix cmd mix precommit`,
+   which `cd`s into each app. `scripts/selftest.sh` writes a 900-line module and
+   asserts the check fires — do not remove that test.
+3. **`mix usage_rules.sync` prompts and dies without a TTY.** Always `--yes`.
+   Related: if a sync dies at the prompt *after* writing, the next run appends, so
+   you get two full copies. Delete the file and re-sync.
+4. **Do not list `:usage_rules` alongside `:elixir, :otp`.** The package's own
    rules already contain both sections, so the output grows a duplicate of each.
-   Use `usage_rules: [:elixir, :otp]`.
-3. **If a sync dies at the prompt after writing, the next run appends.** You end
-   up with two full copies. Delete the file and re-sync; do not try to reconcile
-   which half to keep.
 
 ## What this repo deliberately does not do
 
-- **No `dialyxir`.** Dialyzer needs a PLT build measured in minutes on arm64, and a
-  gate that slow gets skipped. Add it per project when types are doing real work.
-- **No CI overrides per project.** If a project needs to skip a gate, it says so in
-  its own `AGENTS.md` with a reason, so the exception is reviewable.
+- **No dialyzer in the gate.** Enabling it over an existing codebase surfaces
+  pre-existing warnings, and a gate that is red on arrival gets disabled instead of
+  satisfied. Clear them first, then add it — the fragment says where it goes.
+- **No advisory checks that stay advisory.** Anything shipped with `exit_status: 0`
+  should name the ticket that makes it blocking, or it is a permanent exception
+  wearing a check's clothes.
+- **No CI overrides per project.** If a project must skip a gate, it says so in its
+  own `AGENTS.md` with a reason, so the exception is reviewable.
 - **No machine state.** Nothing here reads `~/` or assumes a hostname; the clone is
   the only input.
 
